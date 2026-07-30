@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Block Checkout Delete Item for WooCommerce
  * Description: Adds a cart-style trash icon under each item image in the WooCommerce Checkout block order summary so shoppers can remove products.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Abundant Designs
  * Author URI: https://www.abundantdesigns.com
  * GitHub Plugin URI: https://github.com/robertstaddon/woo-block-checkout-remove
@@ -21,7 +21,7 @@ declare(strict_types=1);
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WOO_BLOCK_CHECKOUT_REMOVE_VERSION', '1.0.0' );
+define( 'WOO_BLOCK_CHECKOUT_REMOVE_VERSION', '1.0.1' );
 define( 'WOO_BLOCK_CHECKOUT_REMOVE_FILE', __FILE__ );
 define( 'WOO_BLOCK_CHECKOUT_REMOVE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'WOO_BLOCK_CHECKOUT_REMOVE_URL', plugin_dir_url( __FILE__ ) );

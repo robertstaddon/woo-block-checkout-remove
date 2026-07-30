@@ -1,24 +1,24 @@
 /**
  * Checkout order summary remove button styles.
  * Self-contained so checkout does not rely on cart.css.
+ * Stacks under the thumbnail even when Smart Coupons forces table-cell on __image.
  */
 
 .wc-block-components-order-summary-item__image .woo-block-checkout-remove__button {
-	align-items: center;
 	background: transparent;
 	border: 0;
 	border-radius: 0;
 	box-shadow: none;
 	color: inherit;
 	cursor: pointer;
-	display: inline-flex;
+	display: block;
 	font: inherit;
 	height: 24px;
-	justify-content: center;
 	letter-spacing: inherit;
 	line-height: 1;
-	margin: 0;
+	margin: 4px 0 0;
 	padding: 0;
+	text-align: center;
 	text-decoration: none;
 	text-shadow: none;
 	text-transform: none;
@@ -47,6 +47,7 @@
 	display: block;
 	fill: currentColor;
 	height: 24px;
+	margin: 0 auto;
 	width: 24px;
 }
 

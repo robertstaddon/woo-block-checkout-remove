@@ -6,16 +6,24 @@
 
 	var CART_STORE = 'wc/store/cart';
 	var BUTTON_CLASS = 'woo-block-checkout-remove__button';
+	var ROOT_SELECTORS = [
+		'.wp-block-woocommerce-checkout-order-summary-cart-items-block',
+		'.wp-block-woocommerce-checkout-order-summary-block',
+		'.wc-block-components-order-summary__content',
+	];
 	var SUMMARY_SELECTOR = '.wc-block-components-order-summary';
 	var ITEM_SELECTOR = '.wc-block-components-order-summary-item';
 	var IMAGE_SELECTOR = '.wc-block-components-order-summary-item__image';
+	var SKELETON_SELECTOR = '.wc-block-components-skeleton';
 	var TRASH_SVG =
 		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M12 5.5A2.25 2.25 0 0 0 9.878 7h4.244A2.251 2.251 0 0 0 12 5.5ZM12 4a3.751 3.751 0 0 0-3.675 3H5v1.5h1.27l.818 8.997a2.75 2.75 0 0 0 2.739 2.501h4.347a2.75 2.75 0 0 0 2.738-2.5L17.73 8.5H19V7h-3.325A3.751 3.751 0 0 0 12 4Zm4.224 4.5H7.776l.806 8.861a1.25 1.25 0 0 0 1.245 1.137h4.347a1.25 1.25 0 0 0 1.245-1.137l.805-8.861Z"/></svg>';
 
-	var summaryObserver = null;
+	var observedRoot = null;
+	var rootObserver = null;
 	var documentObserver = null;
+	var clickRoot = null;
 	var syncScheduled = false;
-	var unsubscribeCart = null;
+	var retryTimer = null;
 
 	function decodeEntities( text ) {
 		var textarea = document.createElement( 'textarea' );
@@ -54,6 +62,26 @@
 		return !! select.isItemPendingDelete( key );
 	}
 
+	/**
+	 * Prefer the Checkout order-summary cart-items block so we do not bind to
+	 * Smart Coupons panels that reuse .wc-block-components-order-summary.
+	 */
+	function findSummaryRoot() {
+		var i;
+		var el;
+		for ( i = 0; i < ROOT_SELECTORS.length; i++ ) {
+			el = document.querySelector( ROOT_SELECTORS[ i ] );
+			if ( el ) {
+				return el;
+			}
+		}
+		return document.querySelector( SUMMARY_SELECTOR );
+	}
+
+	function isSkeletonRow( row ) {
+		return !!( row.closest && row.closest( SKELETON_SELECTOR ) );
+	}
+
 	function scheduleSync() {
 		if ( syncScheduled ) {
 			return;
@@ -63,10 +91,26 @@
 			syncScheduled = false;
 			syncRemoveButtons();
 		} );
+
+		if ( retryTimer ) {
+			window.clearTimeout( retryTimer );
+		}
+		retryTimer = window.setTimeout( function () {
+			retryTimer = null;
+			syncRemoveButtons();
+		}, 50 );
 	}
 
-	function onRemoveClick( event ) {
-		var button = event.currentTarget;
+	function onRootClick( event ) {
+		var button = event.target.closest
+			? event.target.closest( '.' + BUTTON_CLASS )
+			: null;
+		if ( ! button || ! clickRoot.contains( button ) ) {
+			return;
+		}
+
+		event.preventDefault();
+
 		var key = button.getAttribute( 'data-cart-item-key' );
 		if ( ! key || button.disabled || isItemPendingDelete( key ) ) {
 			return;
@@ -93,6 +137,17 @@
 		}
 
 		scheduleSync();
+	}
+
+	function ensureClickDelegation( root ) {
+		if ( clickRoot === root ) {
+			return;
+		}
+		if ( clickRoot ) {
+			clickRoot.removeEventListener( 'click', onRootClick );
+		}
+		clickRoot = root;
+		clickRoot.addEventListener( 'click', onRootClick );
 	}
 
 	function ensureButton( imageEl, item ) {
@@ -124,44 +179,67 @@
 		button.setAttribute( 'aria-label', ariaLabel );
 		button.innerHTML = TRASH_SVG;
 		button.disabled = pending;
-		button.addEventListener( 'click', onRemoveClick );
 		imageEl.appendChild( button );
 		imageEl.classList.toggle( 'woo-block-checkout-remove__image--pending', pending );
 	}
 
+	function getRealItemRows( root ) {
+		var rows = root.querySelectorAll( ITEM_SELECTOR );
+		var real = [];
+		var i;
+		for ( i = 0; i < rows.length; i++ ) {
+			if ( ! isSkeletonRow( rows[ i ] ) ) {
+				real.push( rows[ i ] );
+			}
+		}
+		return real;
+	}
+
 	function syncRemoveButtons() {
-		var summary = document.querySelector( SUMMARY_SELECTOR );
-		if ( ! summary ) {
+		var root = findSummaryRoot();
+		if ( ! root ) {
 			return;
 		}
 
-		attachSummaryObserver( summary );
+		attachRootObserver( root );
+		ensureClickDelegation( root );
 
 		var items = getCartItems();
-		var rows = summary.querySelectorAll( ITEM_SELECTOR );
+		var rows = getRealItemRows( root );
+		var i;
+		var item;
+		var imageEl;
 
-		for ( var i = 0; i < rows.length; i++ ) {
-			var item = items[ i ];
+		for ( i = 0; i < rows.length; i++ ) {
+			item = items[ i ];
 			if ( ! item || ! item.key ) {
 				continue;
 			}
-			var imageEl = rows[ i ].querySelector( IMAGE_SELECTOR );
-			if ( ! imageEl ) {
+			imageEl = rows[ i ].querySelector( IMAGE_SELECTOR );
+			if ( ! imageEl || isSkeletonRow( imageEl ) ) {
 				continue;
 			}
 			ensureButton( imageEl, item );
 		}
 	}
 
-	function attachSummaryObserver( summary ) {
-		if ( summaryObserver ) {
+	function attachRootObserver( root ) {
+		if ( observedRoot === root && rootObserver ) {
 			return;
 		}
-		summaryObserver = new MutationObserver( scheduleSync );
-		summaryObserver.observe( summary, {
+
+		if ( rootObserver ) {
+			rootObserver.disconnect();
+			rootObserver = null;
+		}
+
+		observedRoot = root;
+		rootObserver = new MutationObserver( scheduleSync );
+		rootObserver.observe( root, {
 			childList: true,
 			subtree: true,
 		} );
+
 		if ( documentObserver ) {
 			documentObserver.disconnect();
 			documentObserver = null;
@@ -169,14 +247,14 @@
 	}
 
 	function waitForSummary() {
-		var summary = document.querySelector( SUMMARY_SELECTOR );
-		if ( summary ) {
+		var root = findSummaryRoot();
+		if ( root ) {
 			syncRemoveButtons();
 			return;
 		}
 
 		documentObserver = new MutationObserver( function () {
-			if ( document.querySelector( SUMMARY_SELECTOR ) ) {
+			if ( findSummaryRoot() ) {
 				scheduleSync();
 			}
 		} );
@@ -190,7 +268,7 @@
 		if ( ! window.wp || ! window.wp.data || typeof window.wp.data.subscribe !== 'function' ) {
 			return;
 		}
-		unsubscribeCart = window.wp.data.subscribe( scheduleSync, CART_STORE );
+		window.wp.data.subscribe( scheduleSync );
 	}
 
 	function init() {
